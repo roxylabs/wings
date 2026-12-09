@@ -10,6 +10,7 @@ import (
 
 	"github.com/pterodactyl/wings/events"
 	"github.com/pterodactyl/wings/system"
+	"github.com/pterodactyl/wings/shield"
 
 	"github.com/pterodactyl/wings/environment"
 )
@@ -76,6 +77,7 @@ func (s *Server) processConsoleOutputEvent(v []byte) {
 func (s *Server) StartEventListeners() {
 	c := make(chan []byte, 8)
 	limit := newDiskLimiter(s)
+	detector := shield.NewDetector()
 
 	s.Log().Debug("registering event listeners: console, state, resources...")
 	s.Environment.Events().On(c)
@@ -102,6 +104,12 @@ func (s *Server) StartEventListeners() {
 								return
 							}
 							s.resources.UpdateStats(stats.Data)
+							if alert := detector.Observe(s.ID(), stats.Data, time.Now()); alert != nil {
+								s.Log().WithFields(log.Fields{
+									"rx_bytes_per_second": alert.RxBytesPerSecond,
+									"tx_bytes_per_second": alert.TxBytesPerSecond,
+								}).Warn("Roxy Shield detected sustained high network throughput; review this server (traffic volume alone does not prove abuse)")
+							}
 							// If there is no disk space available at this point, trigger the server
 							// disk limiter logic which will start to stop the running instance.
 							if !s.Filesystem().HasSpaceAvailable(true) {
